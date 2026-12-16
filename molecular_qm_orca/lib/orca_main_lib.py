@@ -2,6 +2,17 @@ from molecular_qm_models.qm_input import QMMethod, OptimizationAccuracy
 
 from .slurm_cpu_count import slurm_cpu_count
 
+#: QM methods for which ORCA provides a native xTB implementation. The enum
+#: values are the exact ORCA simple-input keywords (``Native-GFN2-xTB`` /
+#: ``Native-GFN-xTB``). xTB methods take neither a basis set, an auxiliary
+#: basis, a dispersion correction keyword nor a DFT integration grid.
+NATIVE_XTB_METHODS = frozenset({QMMethod.GFN2_XTB, QMMethod.GFN_XTB})
+
+
+def is_native_xtb_method(method) -> bool:
+    """Return ``True`` if ``method`` is an xTB variant native to ORCA."""
+    return method in NATIVE_XTB_METHODS
+
 
 def _functional_keyword(qm_input) -> str:
     functional = getattr(qm_input, "functional", None)
@@ -36,6 +47,10 @@ def add_grid_to_simple_input_line(first_line, qm_input):
     Args:                    first_line (str): The initial line of the ORCA input file to which grid specifications will
         be appended.                    qm_input (QMInput): The quantum mechanical input object containing the grid type information.
     Returns:                    str: The modified first line of the ORCA input file with grid specifications appended if applicable.'''
+
+    if is_native_xtb_method(getattr(qm_input, "method", None)):
+        # DFT integration grids (DEFGRID) are not applicable to native xTB.
+        return first_line
 
     if qm_input.grid_type is not None:
         if qm_input.grid_type == "Grid5":
@@ -154,6 +169,17 @@ def set_method_and_basis_set_for_non_casscf_methods(node_runner, qm_input, aux_b
     callers can prepend additional flags (e.g. print levels) before the
     method specification.
     """
+
+    # Native xTB methods: the enum value is the ORCA keyword (e.g.
+    # ``Native-GFN2-xTB``). xTB calculations have no basis set, so neither the
+    # basis/auxiliary basis nor a dispersion keyword is attached here.
+    if is_native_xtb_method(getattr(qm_input, "method", None)):
+        method_str = qm_input.method.value
+        if first_line:
+            first_line = f"{first_line} {method_str}"
+        else:
+            first_line = method_str
+        return " ".join(first_line.split())
 
     functional_kw = _functional_keyword(qm_input)
     basis_kw = qm_input.basis_set.basis_set.value
